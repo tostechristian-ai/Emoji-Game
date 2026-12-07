@@ -143,7 +143,7 @@ Complete achievements to unlock cheats that modify gameplay! Access from the Tro
 
 The Android app is a native WebView wrapper around the existing static game. The Gradle build stages and packages `index.html`, `style.css`, and the `js/`, `sprites/`, `audio/`, and `videos/` assets without changing the browser version. On mobile, background music is loaded on demand so the track library is included without decoding every track into memory at startup. The music menu lists only tracks with bundled audio files.
 
-The Android launcher is labeled **Emoji Survivors Apk** and uses a custom icon based on the supplied artwork. The installable APK is published as a GitHub Release asset named `Emoji Survivors Apk.apk`.
+The Android launcher is labeled **Emoji Survivors** and uses a custom icon based on the supplied artwork. The installable APK is published as a GitHub Release asset named `Emoji-Survivors.apk`.
 
 ### Build a debug APK locally
 
