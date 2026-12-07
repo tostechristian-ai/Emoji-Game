@@ -1817,9 +1817,11 @@ function handleGamepadInput() {
         const eyeProjectileHitSynth = new Tone.Synth({ oscillator: { type: "triangle" }, envelope: { attack: 0.001, decay: 0.08, sustain: 0.01, release: 0.1 } }).toDestination();
         const bombExplosionSynth = new Tone.Synth({ oscillator: { type: "sawtooth" }, envelope: { attack: 0.001, decay: 0.1, sustain: 0.01, release: 0.2 } }).toDestination();
 
-        // Background music players are preloaded in asset_loader.js
+        // Background music players are managed by asset_loader.js
         let currentBGMPlayer = null;
         let currentBGMPlayerIsShared = false; // Track if player is from shared array (menu) or fresh (game)
+        let mainMenuMusicRequest = 0;
+        let mainMenuMusicRequestIndex = -1;
 
         function startBGM() {
             if (currentBGMPlayer && currentBGMPlayer.state !== 'started') {
@@ -1862,27 +1864,27 @@ function handleGamepadInput() {
         }
 
         async function playRandomMainMenuMusic() {
-            // Use preloaded music players from asset_loader.js
-            if (typeof backgroundMusicPlayers === 'undefined' || backgroundMusicPlayers.length === 0) {
+            const requestId = ++mainMenuMusicRequest;
+            const musicPaths = window.backgroundMusicPaths;
+            if (!musicPaths?.length || typeof window.loadBackgroundMusicPlayer !== 'function') {
                 console.error("No preloaded background music available for main menu.");
                 return;
             }
 
-            // Wait for all Tone.js buffers to be loaded
-            await Tone.loaded();
-            console.log('[Music Menu] Tone.js buffers ready');
+            const selectedTrack = localStorage.getItem('emojiSurvivorMusicTrack');
+            let trackIndex = Math.floor(Math.random() * musicPaths.length);
 
-            // Filter out valid preloaded players (player exists in array means it's loaded)
-            const availablePlayers = backgroundMusicPlayers.filter(p => p);
-            if (availablePlayers.length === 0) {
-                console.error("No loaded background music players available.");
-                return;
+            if (selectedTrack && selectedTrack !== 'random') {
+                const uiIndex = parseInt(selectedTrack, 10);
+                const selectedIndex = uiIndex;
+                if (Number.isInteger(uiIndex) && selectedIndex >= 0 && selectedIndex < musicPaths.length) {
+                    trackIndex = selectedIndex;
+                }
             }
+            mainMenuMusicRequestIndex = trackIndex;
 
-            // Stop current player if exists (clear onstop first to prevent callback loop)
             if (currentBGMPlayer) {
-                currentBGMPlayer.onstop = () => {}; // Clear callback instead of null
-                // Only stop if the player was started
+                currentBGMPlayer.onstop = () => {};
                 if (currentBGMPlayer.state === 'started') {
                     try {
                         currentBGMPlayer.stop();
@@ -1890,44 +1892,33 @@ function handleGamepadInput() {
                         // Ignore stop errors
                     }
                 }
-            }
 
-            // Check for selected track preference
-            const selectedTrack = localStorage.getItem('emojiSurvivorMusicTrack');
-            console.log('[Music Menu] selectedTrack from localStorage:', selectedTrack);
-            let targetPlayer = null;
-
-            if (selectedTrack && selectedTrack !== 'random') {
-                const uiIndex = parseInt(selectedTrack, 10);
-                // Add 1 because UI Track 2 = file index 1 (Track 1 was removed from UI)
-                const trackIndex = uiIndex + 1;
-                console.log('[Music Menu] UI index:', uiIndex, '-> file index:', trackIndex);
-                if (!isNaN(trackIndex) && trackIndex >= 0 && trackIndex < backgroundMusicPlayers.length) {
-                    const candidate = backgroundMusicPlayers[trackIndex];
-                    // Check if player exists (it's only added to array after loading)
-                    if (candidate) {
-                        targetPlayer = candidate;
-                        console.log('[Music Menu] Using track', trackIndex, 'from backgroundMusicPlayers');
-                    } else {
-                        console.log('[Music Menu] Track', trackIndex, 'not loaded yet, falling back to random');
-                    }
-                } else {
-                    console.log('[Music Menu] Invalid track index, falling back to random');
+                const previousIndex = backgroundMusicPlayers.indexOf(currentBGMPlayer);
+                if (previousIndex >= 0 && previousIndex !== trackIndex) {
+                    window.releaseBackgroundMusicPlayer(previousIndex);
                 }
-            } else {
-                console.log('[Music Menu] Random mode selected');
             }
 
-            // If no specific track selected or not available, pick random from available
+            let targetPlayer = await window.loadBackgroundMusicPlayer(trackIndex);
+            if (!targetPlayer && trackIndex !== 0) {
+                trackIndex = 0;
+                targetPlayer = await window.loadBackgroundMusicPlayer(trackIndex);
+            }
+            if (requestId !== mainMenuMusicRequest || window.gameActive) {
+                if (!window.gameActive && trackIndex !== mainMenuMusicRequestIndex &&
+                        currentBGMPlayer !== targetPlayer) {
+                    window.releaseBackgroundMusicPlayer(trackIndex);
+                }
+                return;
+            }
             if (!targetPlayer) {
-                const randomIndex = Math.floor(Math.random() * availablePlayers.length);
-                targetPlayer = availablePlayers[randomIndex];
-                console.log('[Music Menu] Random pick - availablePlayers index:', randomIndex);
+                console.error("No background music could be loaded for the main menu.");
+                return;
             }
 
             currentBGMPlayer = targetPlayer;
             currentBGMPlayerIsShared = true; // Menu players are shared from the array
-            console.log('[Music Menu] Playing track:', currentBGMPlayer ? 'loaded' : 'null');
+            console.log('[Music Menu] Playing track:', trackIndex);
 
             // Get selected track to determine if we should auto-advance
             const selectedTrackForLoop = localStorage.getItem('emojiSurvivorMusicTrack');
@@ -3630,25 +3621,29 @@ function createBoss() {
             if (window.gameOverlay) window.gameOverlay.style.display = 'flex';
         }
 
-async function tryLoadMusic(retries = 3) {
+async function tryLoadMusic() {
             console.log('[Music Game] tryLoadMusic called, window.gameActive:', window.gameActive);
-            // Use preloaded music players from asset_loader.js
-            if (typeof backgroundMusicPlayers === 'undefined' || backgroundMusicPlayers.length === 0) {
-                console.error("No preloaded background music available.");
+            mainMenuMusicRequest++;
+            const musicPaths = window.backgroundMusicPaths;
+            if (!musicPaths?.length || typeof window.loadBackgroundMusicPlayer !== 'function') {
+                console.error("No background music is available.");
                 return;
             }
 
-            // Filter out valid preloaded players (player exists in array means it's loaded)
-            const availablePlayers = backgroundMusicPlayers.filter(p => p);
-            if (availablePlayers.length === 0) {
-                console.error("No loaded background music players available.");
-                return;
+            const selectedTrack = localStorage.getItem('emojiSurvivorMusicTrack');
+            console.log('[Music Game] selectedTrack from localStorage:', selectedTrack);
+            let trackIndex = Math.floor(Math.random() * musicPaths.length);
+
+            if (selectedTrack && selectedTrack !== 'random') {
+                const uiIndex = parseInt(selectedTrack, 10);
+                const selectedIndex = uiIndex;
+                if (Number.isInteger(uiIndex) && selectedIndex >= 0 && selectedIndex < musicPaths.length) {
+                    trackIndex = selectedIndex;
+                }
             }
 
-            // Stop current player if exists (clear onstop first to prevent callback issues)
             if (currentBGMPlayer) {
-                currentBGMPlayer.onstop = () => {}; // Clear callback instead of null
-                // Only stop if the player was started
+                currentBGMPlayer.onstop = () => {};
                 if (currentBGMPlayer.state === 'started') {
                     try {
                         currentBGMPlayer.stop();
@@ -3656,75 +3651,31 @@ async function tryLoadMusic(retries = 3) {
                         // Ignore stop errors
                     }
                 }
-            }
 
-            // Check for selected track preference
-            const selectedTrack = localStorage.getItem('emojiSurvivorMusicTrack');
-            console.log('[Music Game] selectedTrack from localStorage:', selectedTrack);
-            let targetPath = null;
-            let trackIndex = -1;
-
-            if (selectedTrack && selectedTrack !== 'random') {
-                const uiIndex = parseInt(selectedTrack, 10);
-                // Add 1 because UI Track 2 = file index 1 (Track 1 was removed from UI)
-                trackIndex = uiIndex + 1;
-                console.log('[Music Game] UI index:', uiIndex, '-> file index:', trackIndex);
-                if (!isNaN(trackIndex) && trackIndex >= 0 && trackIndex < backgroundMusicPlayers.length) {
-                    // Check if original player exists (means file is available)
-                    if (backgroundMusicPlayers[trackIndex]) {
-                        targetPath = window.backgroundMusicPaths[trackIndex];
-                        console.log('[Music Game] Using track', trackIndex, 'path:', targetPath);
-                    } else {
-                        console.log('[Music Game] Track', trackIndex, 'not loaded yet, falling back to random');
-                    }
-                } else {
-                    console.log('[Music Game] Invalid track index, falling back to random');
-                }
-            } else {
-                console.log('[Music Game] Random mode or no selection');
-            }
-
-            // If no specific track selected or not available, pick random
-            if (!targetPath) {
-                const randomIndex = Math.floor(Math.random() * availablePlayers.length);
-                // Find the index in the original array
-                for (let i = 0; i < backgroundMusicPlayers.length; i++) {
-                    if (backgroundMusicPlayers[i] === availablePlayers[randomIndex]) {
-                        trackIndex = i;
-                        break;
-                    }
-                }
-                targetPath = window.backgroundMusicPaths[trackIndex];
-                console.log('[Music Game] Random pick - track index:', trackIndex);
-            }
-
-            // Create a fresh player for game music (don't reuse shared menu players)
-            if (currentBGMPlayer) {
-                // Clean up old game player if exists
-                try {
-                    if (currentBGMPlayer.state === 'started') {
-                        currentBGMPlayer.stop();
-                    }
-                } catch (e) {
-                    // Ignore
+                const previousIndex = backgroundMusicPlayers.indexOf(currentBGMPlayer);
+                if (previousIndex >= 0 && previousIndex !== trackIndex) {
+                    window.releaseBackgroundMusicPlayer(previousIndex);
                 }
             }
 
-            currentBGMPlayer = new Tone.Player({
-                url: targetPath,
-                loop: true,
-                autostart: false,
-                volume: -10
-            }).toDestination();
-            currentBGMPlayerIsShared = false; // Fresh player for game
+            let targetPlayer = await window.loadBackgroundMusicPlayer(trackIndex);
+            if (!targetPlayer && trackIndex !== 0) {
+                trackIndex = 0;
+                targetPlayer = await window.loadBackgroundMusicPlayer(trackIndex);
+            }
+            if (!targetPlayer) {
+                console.warn('[Music Game] Could not load a background music track.');
+                return;
+            }
+
+            currentBGMPlayer = targetPlayer;
+            currentBGMPlayerIsShared = true;
 
             console.log('[Music Game] Created fresh player for track:', trackIndex);
 
             // Apply volume setting
             musicVolumeSlider.dispatchEvent(new Event('input'));
 
-            // Wait for buffer to be ready then start
-            await Tone.loaded();
             console.log('[Music Game] Buffer ready, starting playback');
             startBGM();
         }

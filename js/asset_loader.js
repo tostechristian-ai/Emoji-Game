@@ -173,35 +173,101 @@
 
         // ─── BACKGROUND MUSIC PATHS ───────────────────────────────────────────────
         // Array of background music tracks that play during gameplay
-        const backgroundMusicPaths = [
-            'audio/background_music.mp3',   'audio/background_music1.mp3',
-            'audio/background_music2.mp3',  'audio/background_music3.mp3',
-            'audio/background_music4.mp3',  'audio/background_music5.mp3',
-            'audio/background_music6.mp3',  'audio/background_music7.mp3',
-            'audio/background_music8.mp3',  'audio/background_music9.mp3',
-            'audio/background_music10.mp3', 'audio/background_music11.mp3',
-            'audio/background_music12.mp3', 'audio/background_music13.mp3',
-            'audio/background_music14.mp3', 'audio/background_music15.mp3',
-            'audio/background_music16.mp3', 'audio/background_music17.mp3',
-            'audio/background_music18.mp3', 'audio/background_music19.mp3',
-            'audio/background_music20.mp3', 'audio/background_music21.mp3',
-            'audio/background_music22.mp3', 'audio/background_music23.mp3',
-            'audio/background_music24.mp3', 'audio/background_music25.mp3',
-            'audio/background_music26.mp3', 'audio/background_music27.mp3',
-            'audio/background_music28.mp3', 'audio/background_music29.mp3',
-            'audio/background_music30.mp3', 'audio/background_music31.mp3',
-            'audio/background_music32.mp3', 'audio/background_music33.mp3',
-            'audio/background_music34.mp3', 'audio/background_music35.mp3',
-            'audio/background_music36.mp3', 'audio/background_music37.mp3',
-            'audio/background_music38.mp3'
+        const backgroundMusicTrackNumbers = [
+            3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
+            14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
+            24, 25, 26, 27, 28, 29, 30, 31, 32, 33,
+            34, 35, 36, 37, 38, 39
         ];
+        const backgroundMusicPaths = backgroundMusicTrackNumbers.map(
+            trackNumber => `audio/background_music${trackNumber - 1}.mp3`
+        );
 
         // Make paths accessible globally for fresh player creation
         window.backgroundMusicPaths = backgroundMusicPaths;
+        window.backgroundMusicTrackNumbers = backgroundMusicTrackNumbers;
 
-        // Storage for preloaded background music players
+        // Keep only one music buffer in memory on mobile; load other tracks on demand.
         const backgroundMusicPlayers = [];
+        const backgroundMusicLoadPromises = [];
         const totalMusic = backgroundMusicPaths.length;
+        const isMobileDevice = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+        const musicPreloadIndices = isMobileDevice
+            ? [0]
+            : backgroundMusicPaths.map((_, index) => index);
+        const totalMusicToPreload = musicPreloadIndices.length;
+        const startupMusicAssetsLoaded = new Set();
+
+        function countStartupMusicAsset(index, path) {
+            if (!musicPreloadIndices.includes(index) || startupMusicAssetsLoaded.has(index)) return;
+            startupMusicAssetsLoaded.add(index);
+            assetLoaded('music', path);
+        }
+
+        window.loadBackgroundMusicPlayer = function(index) {
+            if (!Number.isInteger(index) || index < 0 || index >= totalMusic) {
+                return Promise.resolve(null);
+            }
+            if (backgroundMusicPlayers[index]) {
+                return Promise.resolve(backgroundMusicPlayers[index]);
+            }
+            if (backgroundMusicLoadPromises[index]) {
+                return backgroundMusicLoadPromises[index];
+            }
+
+            const path = backgroundMusicPaths[index];
+            let resolveLoad;
+            const loadPromise = new Promise(resolve => {
+                resolveLoad = resolve;
+            });
+            backgroundMusicLoadPromises[index] = loadPromise;
+
+            const finish = player => {
+                backgroundMusicLoadPromises[index] = null;
+                resolveLoad(player);
+            };
+
+            try {
+                const player = new Tone.Player({
+                    url: path,
+                    autostart: false,
+                    loop: true,
+                    onload: () => {
+                        backgroundMusicPlayers[index] = player;
+                        countStartupMusicAsset(index, path);
+                        finish(player);
+                    },
+                    onerror: () => {
+                        console.warn(`Music load failed: ${path}`);
+                        countStartupMusicAsset(index, path);
+                        player.dispose();
+                        finish(null);
+                    }
+                }).toDestination();
+            } catch (e) {
+                console.warn(`Error creating music player for ${path}:`, e);
+                countStartupMusicAsset(index, path);
+                finish(null);
+            }
+
+            return loadPromise;
+        };
+
+        window.releaseBackgroundMusicPlayer = function(index) {
+            const player = backgroundMusicPlayers[index];
+            if (!player) return;
+
+            player.onstop = () => {};
+            if (player.state === 'started') {
+                try {
+                    player.stop();
+                } catch (e) {
+                    console.warn('Could not stop background music player:', e.message);
+                }
+            }
+            player.dispose();
+            backgroundMusicPlayers[index] = null;
+        };
 
         // ─── BACKGROUND MAP IMAGES ──────────────────────────────────────────────
         // Array of background images for different maps
@@ -243,7 +309,7 @@
         const totalBackgrounds = backgroundPaths.length;
         
         // Total count of all assets to load (for progress tracking)
-        const totalAssets = totalSprites + totalAudio + totalBackgrounds + totalMusic;
+        const totalAssets = totalSprites + totalAudio + totalBackgrounds + totalMusicToPreload;
 
         // Category-specific counters for detailed progress
         let spritesLoadedCount = 0;
@@ -251,11 +317,6 @@
         let backgroundsLoadedCount = 0;
         let musicLoadedCount = 0;
         
-        // Detect if the player is on a mobile device
-        const isMobileDevice = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
-
-       
-
         // ─── LOADING SCREEN UI UPDATE FUNCTIONS ─────────────────────────────────
         
         // Update the loading screen UI with current progress
@@ -283,7 +344,11 @@
             if (spritesProgress) spritesProgress.textContent = `${spritesLoadedCount}/${totalSprites}`;
             if (audioProgress) audioProgress.textContent = `${audioLoadedCount}/${totalAudio}`;
             if (mapsProgress) mapsProgress.textContent = `${backgroundsLoadedCount}/${totalBackgrounds}`;
-            if (musicProgress) musicProgress.textContent = `${musicLoadedCount}/${totalMusic}`;
+            if (musicProgress) {
+                musicProgress.textContent = isMobileDevice
+                    ? `${totalMusic} tracks`
+                    : `${musicLoadedCount}/${totalMusic}`;
+            }
 
             // Add completion styling to categories
             const categoryElements = document.querySelectorAll('.loading-category');
@@ -291,7 +356,7 @@
                 if (spritesLoadedCount === totalSprites) categoryElements[0].classList.add('complete');
                 if (audioLoadedCount === totalAudio) categoryElements[1].classList.add('complete');
                 if (backgroundsLoadedCount === totalBackgrounds) categoryElements[2].classList.add('complete');
-                if (musicLoadedCount === totalMusic) categoryElements[3].classList.add('complete');
+                if (musicLoadedCount === totalMusicToPreload) categoryElements[3].classList.add('complete');
             }
             
             // Update loading text based on what's being loaded
@@ -303,7 +368,7 @@
                     loadingText.textContent = 'Loading Audio...';
                 } else if (backgroundsLoadedCount < totalBackgrounds) {
                     loadingText.textContent = 'Loading Maps...';
-                } else if (musicLoadedCount < totalMusic) {
+                } else if (musicLoadedCount < totalMusicToPreload) {
                     loadingText.textContent = 'Loading Music...';
                 } else {
                     loadingText.textContent = 'Finalizing...';
@@ -352,6 +417,7 @@
             // Check if all assets have finished loading
             if (assetsLoadedCount === totalAssets) {
                 console.log('All game assets loaded successfully.');
+                window.gameAssetsReady = true;
                 
                 // Show completion state
                 showLoadingComplete();
@@ -430,31 +496,6 @@
             };
         }
 
-        // Load a single background music track
-        // @param path - The file path to the music
-        // @param index - The array index to store it at
-        function loadBackgroundMusic(path, index) {
-            updateLoadingUI(path); // Show current file being loaded
-            try {
-                const player = new Tone.Player({
-                    url: path,
-                    autostart: false,
-                    loop: true,
-                    onload: () => {
-                        backgroundMusicPlayers[index] = player;
-                        assetLoaded('music', path);
-                    },
-                    onerror: () => {
-                        console.warn(`Music load failed: ${path}`);
-                        assetLoaded('music', path); // Still increment to avoid hanging
-                    }
-                }).toDestination();
-            } catch (e) {
-                console.warn(`Error creating music player for ${path}:`, e);
-                assetLoaded('music', path); // Still increment to avoid hanging
-            }
-        }
-
         // ─── START LOADING ALL ASSETS ───────────────────────────────────────────
         // Initialize category counters display
         updateLoadingUI('Starting...');
@@ -477,5 +518,7 @@
         // Load audio, backgrounds, and music
         for (const [name, path] of Object.entries(audioPaths)) loadAudio(name, path);
         backgroundPaths.forEach((path, index) => loadBackground(path, index));
-        backgroundMusicPaths.forEach((path, index) => loadBackgroundMusic(path, index));
+        musicPreloadIndices.forEach(index => {
+            window.loadBackgroundMusicPlayer(index);
+        });
 

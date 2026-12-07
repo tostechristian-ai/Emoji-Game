@@ -141,7 +141,7 @@ Complete achievements to unlock cheats that modify gameplay! Access from the Tro
 
 ## Android APK
 
-The Android app is a native WebView wrapper around the existing static game. The Gradle build stages and packages `index.html`, `style.css`, and the `js/`, `sprites/`, `audio/`, and `videos/` assets without changing the browser version.
+The Android app is a native WebView wrapper around the existing static game. The Gradle build stages and packages `index.html`, `style.css`, and the `js/`, `sprites/`, `audio/`, and `videos/` assets without changing the browser version. On mobile, background music is loaded on demand so the track library is included without decoding every track into memory at startup. The music menu lists only tracks with bundled audio files.
 
 ### Build a debug APK locally
 

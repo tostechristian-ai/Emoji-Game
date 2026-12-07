@@ -428,7 +428,7 @@ window.onload = function() {
 
   resizeCanvas();
 
-  startScreen.style.display = 'none';           // Hidden until assets load
+  if (!window.gameAssetsReady) startScreen.style.display = 'none';
 
   gameContainer.style.display = 'none';
 
@@ -1013,24 +1013,9 @@ window.onload = function() {
 
 
 
-  // Music track names (38 tracks total, Track 1 removed since Random uses it)
-
-  const MUSIC_TRACKS = [
-
-    'Track 2', 'Track 3', 'Track 4', 'Track 5',
-
-    'Track 6', 'Track 7', 'Track 8', 'Track 9', 'Track 10',
-
-    'Track 11', 'Track 12', 'Track 13', 'Track 14', 'Track 15',
-
-    'Track 16', 'Track 17', 'Track 18', 'Track 19', 'Track 20',
-
-    'Track 21', 'Track 22', 'Track 23', 'Track 24', 'Track 25', 'Track 26',
-
-    'Track 27', 'Track 28', 'Track 29', 'Track 30', 'Track 31', 'Track 32', 'Track 33', 'Track 34',
-    'Track 35', 'Track 36', 'Track 37', 'Track 38', 'Track 39'
-
-  ];
+  const MUSIC_TRACKS = window.backgroundMusicTrackNumbers.map(
+    trackNumber => `Track ${trackNumber}`
+  );
 
 
 
@@ -1041,6 +1026,13 @@ window.onload = function() {
   if (selectedMusicTrack === null) {
 
     selectedMusicTrack = 'random'; // Default to random
+
+  } else if (selectedMusicTrack !== 'random') {
+
+    const previousTrackNumber = parseInt(selectedMusicTrack, 10) + 2;
+    const migratedIndex = window.backgroundMusicTrackNumbers.indexOf(previousTrackNumber);
+    selectedMusicTrack = migratedIndex >= 0 ? String(migratedIndex) : 'random';
+    localStorage.setItem('emojiSurvivorMusicTrack', selectedMusicTrack);
 
   }
 
@@ -1138,7 +1130,7 @@ window.onload = function() {
 
   // Select a music track
 
-  // Note: Track indices are 0-based in UI (Track 2 = index 0), but we add 1 for actual file lookup
+  // Track indices are shared with the available background music path list.
 
   function selectMusicTrack(track) {
 
