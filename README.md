@@ -139,6 +139,30 @@ Complete achievements to unlock cheats that modify gameplay! Access from the Tro
 - `sprites/`: Images.
 - `audio/`: Sound + music.
 
+## Android APK
+
+The Android app is a native WebView wrapper around the existing static game. The Gradle build stages and packages `index.html`, `style.css`, and the `js/`, `sprites/`, `audio/`, and `videos/` assets without changing the browser version.
+
+### Build a debug APK locally
+
+Install Android Studio (including Android SDK Platform 35 and Build Tools 35.0.0) and JDK 17. Install Gradle 8.9 and ensure `gradle` is on your `PATH`, then run from the repository root:
+
+```sh
+gradle --no-daemon -p android assembleDebug
+```
+
+The APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
+
+### Build a signed release APK
+
+Set `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` in the build environment, then run:
+
+```sh
+gradle --no-daemon -p android assembleRelease
+```
+
+For GitHub Actions, add repository secrets named `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`. The workflow builds a signed release APK when these are configured; otherwise it builds a debug APK. Download the `emoji-survivor-release-apk` or `emoji-survivor-debug-apk` artifact from the workflow run.
+
 ## Scripts (high-level)
 - `js/asset_loader.js`: Loads sprites/audio references and shows the loading screen.
 - `js/game_core.js`: Core game setup + shared systems (spawning, weapons pool, level-up flow, etc.).
